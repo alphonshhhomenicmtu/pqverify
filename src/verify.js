@@ -9,7 +9,7 @@ export const ERRORS = Object.freeze({
   SUITE: 'E_SUITE',                         // unknown suite id
   MODE: 'E_MODE',                           // mode is not "pure" or "prehash"
   CONTEXT: 'E_CONTEXT',                     // context missing, empty or longer than 255 bytes
-  INPUT_TYPE: 'E_INPUT_TYPE',               // a byte field is not a Uint8Array
+  INPUT_TYPE: 'E_INPUT_TYPE',               // context, message, publicKey or signature is present but not a Uint8Array
   PUBKEY_LENGTH: 'E_PUBKEY_LENGTH',         // hybrid public key has the wrong total length
   SIG_LENGTH: 'E_SIG_LENGTH',               // hybrid signature has the wrong total length
   CLASSICAL_PUBKEY: 'E_CLASSICAL_PUBKEY',   // classical key is non-canonical, off-curve or weak
@@ -17,7 +17,7 @@ export const ERRORS = Object.freeze({
   CLASSICAL_INVALID: 'E_CLASSICAL_INVALID', // PQ part verified, classical part did not
   PQ_INVALID: 'E_PQ_INVALID',               // classical part verified, PQ part did not
   BOTH_INVALID: 'E_BOTH_INVALID',           // neither part verified
-  INTERNAL: 'E_INTERNAL',                   // a backend threw; treated as invalid
+  INTERNAL: 'E_INTERNAL',                   // a backend or the verifier itself threw; treated as invalid
 });
 
 function reject(error, classical = false, pq = false) {
@@ -28,7 +28,8 @@ function isBytes(x) {
   return x instanceof Uint8Array;
 }
 
-// Run a backend check, converting any exception into `false`.
+// Run a backend check. Returns true or false for a normal result, and null if
+// the check threw, so the caller can report E_INTERNAL instead of a plain failure.
 function safely(fn) {
   try {
     return fn() === true;
@@ -50,12 +51,25 @@ function safely(fn) {
  * @returns {{valid: boolean, error: string|null, classical: boolean, pq: boolean}}
  */
 export function verifyHybrid(input) {
+  // The contract is that this function never throws. Every expected failure is
+  // handled below; this outer guard covers anything unexpected (a getter on the
+  // input object that throws, allocation failure while building M', and so on).
+  try {
+    return verifyUnguarded(input);
+  } catch {
+    return reject(ERRORS.INTERNAL);
+  }
+}
+
+function verifyUnguarded(input) {
   const { suite: suiteId, mode, context, message, publicKey, signature } = input ?? {};
 
   const suite = typeof suiteId === 'string' ? getSuite(suiteId) : null;
   if (!suite) return reject(ERRORS.SUITE);
   if (!MODES.includes(mode)) return reject(ERRORS.MODE);
-  if (!isBytes(context)) return reject(ERRORS.CONTEXT);
+  // A missing context is a context error; a context of the wrong type is a type error.
+  if (context === undefined || context === null) return reject(ERRORS.CONTEXT);
+  if (!isBytes(context)) return reject(ERRORS.INPUT_TYPE);
   if (context.length < CONTEXT_MIN || context.length > CONTEXT_MAX) return reject(ERRORS.CONTEXT);
   if (!isBytes(message) || !isBytes(publicKey) || !isBytes(signature)) return reject(ERRORS.INPUT_TYPE);
   if (publicKey.length !== suite.publicKeyLength) return reject(ERRORS.PUBKEY_LENGTH);

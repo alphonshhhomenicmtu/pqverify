@@ -32,7 +32,20 @@ const ed25519Scheme = Object.freeze({
     return true;
   },
   checkSignature(sig) {
-    // R is checked during verification; S must be fully reduced (S < L).
+    // R must be a canonical encoding (y < p) of a point on the curve, and that
+    // point must not have small order. An honest R = [r]B never has small order,
+    // so this refuses nothing a real signer produces; it only makes the failure
+    // a deterministic encoding error instead of an equation failure.
+    const rBytes = sig.subarray(0, 32);
+    const yR = bytesToBigIntLE(rBytes) & (2n ** 255n - 1n);
+    if (yR >= ED_P) return false;
+    try {
+      const R = ed25519.Point.fromBytes(rBytes, false);
+      if (R.isSmallOrder()) return false;
+    } catch {
+      return false;
+    }
+    // S must be fully reduced (S < L).
     const s = bytesToBigIntLE(sig.subarray(32, 64));
     return s < ED_L;
   },

@@ -5,7 +5,7 @@
 // from fixed seeds, so running the generator twice yields identical bytes.
 // The test suite regenerates the file and diffs it against the committed copy.
 
-import { sha256 } from '@noble/hashes/sha2.js';
+import { sha256, sha512 } from '@noble/hashes/sha2.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
 import { buildSignedMessage, bytesToBigIntBE, bytesToBigIntLE, bytesToHex, concatBytes, hexToBytes, utf8Bytes } from './encoding.js';
@@ -43,6 +43,18 @@ function offCurveX() {
       secp256k1.Point.fromBytes(pk);
     } catch {
       return pk;
+    }
+  }
+}
+
+function edOffCurveY() {
+  // Smallest canonical y (sign bit clear) that does not decode to an Ed25519 point.
+  for (let y = 2n; ; y++) {
+    const r = bigIntToBytes(y, 32, true);
+    try {
+      ed25519.Point.fromBytes(r, false);
+    } catch {
+      return r;
     }
   }
 }
@@ -124,7 +136,7 @@ function suiteCases(suiteId) {
       'Classical key correct, PQ key swapped for an unrelated one.');
   }
   add('classical-zeroed-r', { ...base, signature: concatBytes(new Uint8Array(32), pure.c.subarray(32), pure.q) }, false,
-    'Classical part has R / r set to zero; PQ part valid.');
+    'Classical part has R / r set to zero (for Ed25519, y = 0 is a point of order 4); PQ part valid.');
   add('pq-bitflip', { ...base, signature: concatBytes(pure.c, flipBit(pure.q, 100)) }, false,
     'One bit flipped inside the ML-DSA signature.');
   add('pq-hint-garbage', { ...base, signature: concatBytes(pure.c, pure.q.subarray(0, pure.q.length - 16), new Uint8Array(16).fill(0xff)) }, false,
@@ -166,6 +178,14 @@ function suiteCases(suiteId) {
     const order4 = concatBytes(new Uint8Array(31), Uint8Array.of(0x80));
     add('ed25519-small-order-key-y0', { ...base, publicKey: concatBytes(order4, victim.pqPublic), signature: concatBytes(pure.c, pure.q) }, false,
       'Ed25519 key with y = 0 (a point of order 4).');
+    // R encoding checks. S stays the honest value so only R is at fault.
+    const withR = (r) => concatBytes(r, pure.c.subarray(32), pure.q);
+    add('ed25519-noncanonical-r', { ...base, signature: withR(bigIntToBytes(p + 1n, 32, true)) }, false,
+      'Ed25519 R with y = p + 1 (non-canonical encoding of y = 1). Rejected as an encoding error before the equation is checked.');
+    add('ed25519-off-curve-r', { ...base, signature: withR(edOffCurveY()) }, false,
+      'Ed25519 R with a canonical y that has no matching x on the curve.');
+    add('ed25519-small-order-r', { ...base, signature: withR(identity) }, false,
+      'Ed25519 R is the identity point (small order). pqverify refuses small-order R as an encoding error.');
   } else {
     const n = secp256k1.Point.CURVE().n;
     const s = bytesToBigIntBE(pure.c.subarray(32));
@@ -194,7 +214,7 @@ function toRecord(c) {
   if (result.valid !== c.expectValid) {
     throw new Error(`generator self-check failed for ${c.id}: expected valid=${c.expectValid}, got ${JSON.stringify(result)}`);
   }
-  return {
+  const record = {
     id: c.id,
     suite: c.suite,
     mode: c.mode,
@@ -202,9 +222,17 @@ function toRecord(c) {
     message_hex: bytesToHex(c.message),
     public_key_hex: bytesToHex(c.publicKey),
     signature_hex: bytesToHex(c.signature),
-    expected: { valid: result.valid, error: result.error },
-    comment: c.comment,
   };
+  // Intermediate values for debugging framing in other implementations.
+  // Only on valid vectors, where M' is well defined and both halves sign it.
+  if (result.valid) {
+    const signed = buildSignedMessage(c.suite, c.mode, c.context, c.message);
+    record.signed_message_hex = bytesToHex(signed);
+    if (c.mode === 'prehash') record.hashml_dsa_digest_hex = bytesToHex(sha512(signed));
+  }
+  record.expected = { valid: result.valid, error: result.error };
+  record.comment = c.comment;
+  return record;
 }
 
 export function generateVectors() {
@@ -242,6 +270,8 @@ export function generateVectors() {
       public_key: 'classical_pk || pq_pk',
       signature: 'classical_sig || pq_sig',
       expected: '{ valid, error } where error is null for valid vectors',
+      signed_message_hex: "valid vectors only: M', the exact bytes both components sign (for prehash, the HashML-DSA input, not the raw message)",
+      hashml_dsa_digest_hex: "valid prehash vectors only: SHA-512(M'), the digest HashML-DSA embeds after its OID",
     },
     vectors,
   };
