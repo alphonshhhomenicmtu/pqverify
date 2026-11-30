@@ -6,6 +6,8 @@ A hybrid signature is only useful if the verifier refuses it when either half is
 
 Status: proof of concept, v0.1.0. The spec and vector format may still change before 1.0. Not audited.
 
+Interactive browser playground (runs the same `@noble` FIPS 204 ML-DSA + Ed25519/secp256k1 verifier and all 79 vectors client-side under `connect-src 'none'`): <https://alphonshhhomenicmtu.github.io/pqverify/>.
+
 ## Quick start
 
 Requires Node.js 20.19 or newer. Tested on Node 24.14.0.
