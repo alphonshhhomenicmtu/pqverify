@@ -264,6 +264,7 @@ const result = verifyHybrid({
 
 ```
 bin/pqverify.js        CLI
+src/index.js           public library entry point
 src/encoding.js        hex, byte helpers, M' construction
 src/suites.js          suite table and strict per-scheme checks
 src/verify.js          verifyHybrid and error codes
@@ -276,13 +277,17 @@ test/                  node:test suites (vectors, verify, cli)
 
 ## Dependencies
 
-Three, pinned to exact versions: `@noble/post-quantum` 0.7.1, `@noble/curves` 2.4.0, `@noble/hashes` 2.4.0. No build step.
+Three direct dependencies, pinned to exact versions: `@noble/post-quantum` 0.7.1, `@noble/curves` 2.4.0, and `@noble/hashes` 2.4.0. `@noble/post-quantum` pulls in `@noble/ciphers` 2.4.0 transitively, giving 4 MIT-licensed `@noble/*` packages in total and no other third-party dependency tree. No build step.
 
 ## Known gaps
 
 - Interop has only been checked against this stack. Running the vectors through liboqs, a Go implementation and a Rust implementation is the next step.
 - No composite-signature OIDs or ASN.1 encoding yet. The IETF LAMPS composite drafts use a different message construction, so a pqverify signature will not verify under them, and that is intentional for now.
 - `E_INTERNAL` has no vector because no well-formed JSON input triggers it. The unit tests reach it with an input object whose getter throws.
+
+## Generative AI disclosure
+
+The v0.1.0 proof-of-concept baseline (`f5f8939` through `9f391ae`) was built with generative AI assistance (recorded in commit `Co-Authored-By:` trailers) and checked against the deterministic test suite and vector corpus. Future milestones will be human-authored, restricting any generative AI tooling to read-only review and static issue discovery disclosed in commit logs.
 
 ## License
 
